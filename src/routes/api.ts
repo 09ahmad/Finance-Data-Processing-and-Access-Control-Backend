@@ -1,11 +1,13 @@
 import express from "express";
-// import apiRoutes from "./routes/api";
 
-const app = express();
+import { authRouter } from "./auth.routes";
+import { userRouter } from "./user.routes";
+import { recordRouter } from "./record.routes";
+import { dashboardRouter } from "./dashboard.routes";
 
-app.use(express.json());
-// app.use("/api/v1", apiRoutes);
+export const apiRouter = express.Router();
 
-app.listen(3000, () => {
-  console.log("Server running on port 3000");
-});
+apiRouter.use(authRouter);
+apiRouter.use(userRouter);
+apiRouter.use(recordRouter);
+apiRouter.use(dashboardRouter);

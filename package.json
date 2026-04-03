@@ -4,6 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "seed":"bun run ./src/config/seed.ts",
     "dev": "bun run ./src/server.ts"
   },
   "devDependencies": {
@@ -14,15 +15,19 @@
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.6.0",
+    "@prisma/client": "^7.6.0",
     "@types/bcrypt": "^6.0.0",
     "@types/cors": "^2.8.19",
+    "@types/dotenv": "^8.2.3",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
+    "dotenv": "^17.4.0",
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
     "prisma": "^7.6.0",
     "zod": "^4.3.6"
-  }
+  },
+  "packageManager": "pnpm@10.23.0+sha512.21c4e5698002ade97e4efe8b8b4a89a8de3c85a37919f957e7a0f30f38fbc5bbdd05980ffe29179b2fb6e6e691242e098d945d1601772cad0fef5fb6411e2a4b"
 }

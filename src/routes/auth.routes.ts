@@ -5,9 +5,7 @@ import jwt from "jsonwebtoken";
 import { registerSchema, loginSchema } from "../validators/user.schema";
 import { prismaClient } from "../utils/generatedClient";
 
-
 export const authRouter = Router();
-
 authRouter.post("/register", async (req: Request, res: Response): Promise<void> => {
   try {
     const parsed = registerSchema.safeParse(req.body);

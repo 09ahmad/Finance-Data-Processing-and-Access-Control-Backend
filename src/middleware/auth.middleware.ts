@@ -32,10 +32,8 @@ export const authMiddleware = (
     return;
   }
 
-  const JWT_SECRET = process.env.JWT_SECRET!;
-
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET!);
 
     if (typeof decoded === "string") {
        res.status(401).json({
