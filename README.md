@@ -15,6 +15,8 @@ A role-based financial records management API built for the Zorvyn backend engin
 | Auth | JWT (jsonwebtoken) |
 | Validation | Zod |
 | Password Hashing | bcrypt |
+| Rate Limiting | express-rate-limit |
+| Containerization | Docker + Docker Compose |
 
 ---
 
@@ -24,41 +26,86 @@ A role-based financial records management API built for the Zorvyn backend engin
 src/
 ├── config/
 │   ├── prisma/
-│   │   └── schema.prisma       # Database schema
-│   ├── generated/prisma/       # Prisma generated client
-│   └── seed.ts                 # Admin seeder script
+│   │   └── schema.prisma         # Database schema
+│   ├── generated/prisma/         # Prisma generated client (auto-generated)
+│   └── seed.ts                   # Admin seeder script
 ├── middleware/
-│   ├── auth.middleware.ts       # JWT verification
-│   └── role.middleware.ts       # Role-based access control
+│   ├── auth.middleware.ts         # JWT verification
+│   └── role.middleware.ts         # Role-based access control
 ├── routes/
-│   ├── auth.routes.ts           # Register, Login
-│   ├── user.routes.ts           # User management (Admin)
-│   ├── record.routes.ts         # Financial records CRUD
-│   ├── dashboard.routes.ts      # Analytics & summaries
-│   └── api.ts                   # Route aggregator
+│   ├── auth.routes.ts             # Register, Login
+│   ├── user.routes.ts             # User management (Admin only)
+│   ├── record.routes.ts           # Financial records CRUD
+│   ├── dashboard.routes.ts        # Analytics & summaries
+│   └── api.ts                     # Route aggregator + rate limiting
 ├── services/
-│   ├── auth.service.ts          # Auth business logic
-│   ├── user.service.ts          # User business logic
-│   ├── record.service.ts        # Record business logic
-│   └── dashboard.service.ts     # Dashboard business logic
+│   ├── auth.service.ts            # Auth business logic
+│   ├── user.service.ts            # User business logic
+│   ├── record.service.ts          # Record business logic
+│   └── dashboard.service.ts       # Dashboard business logic
 ├── validators/
-│   ├── user.schema.ts           # Register/Login Zod schemas
-│   └── record.schema.ts         # Record Zod schemas
+│   ├── user.schema.ts             # Register/Login Zod schemas
+│   └── record.schema.ts           # Record Zod schemas
 ├── types/
-│   └── auth.types.ts            # Express Request type extensions
+│   └── auth.types.ts              # Express Request type extensions
 ├── utils/
-│   └── generatedClient.ts       # Prisma client singleton
-└── server.ts                    # App entry point
+│   └── generatedClient.ts         # Prisma client singleton
+└── server.ts                      # App entry point
+Dockerfile                         # Docker image definition
+docker-compose.yml                 # Full stack compose (app + postgres)
+.dockerignore                      # Docker build exclusions
+.env.example                       # Environment variable template
 ```
 
 ---
 
-## Setup Guide
+## Quick Start with Docker (Recommended)
+
+No manual setup required. Docker handles PostgreSQL, migrations, seeding, and server startup automatically. Works on Linux, macOS, and Windows.
+
+### Prerequisites
+
+- [Docker](https://docs.docker.com/get-docker/) installed
+- [Docker Compose](https://docs.docker.com/compose/install/) installed
+
+### Run
+
+```bash
+docker compose up --build
+```
+
+Server starts at `http://localhost:3000`
+
+Default admin credentials after seeding:
+
+| Field | Value |
+|---|---|
+| Email | `admin@finance.com` |
+| Password | `Admin1234` |
+| Role | `ADMIN` |
+
+### Stop
+
+```bash
+docker compose down
+```
+
+### Stop and remove database (full reset)
+
+```bash
+docker compose down -v
+```
+
+> The `-v` flag removes the postgres volume. Use this if you want a completely clean slate.
+
+---
+
+## Manual Setup (Without Docker)
 
 ### Prerequisites
 
 - [Bun](https://bun.sh) installed
-- PostgreSQL running (locally, Docker, or cloud)
+- PostgreSQL running (locally or cloud)
 
 ---
 
@@ -81,7 +128,7 @@ bun install
 
 ### 3. Start PostgreSQL
 
-**Option A — Docker (recommended for local setup)**
+**Option A — Docker (run postgres only)**
 
 ```bash
 docker run --name finance-postgres \
@@ -136,13 +183,7 @@ This command does two things:
 bun run seed
 ```
 
-This creates a default admin account:
-
-| Field | Value |
-|---|---|
-| Email | `admin@finance.com` |
-| Password | `Admin1234` |
-| Role | `ADMIN` |
+Creates the default admin account. Credentials listed above.
 
 ---
 
@@ -163,6 +204,35 @@ Server starts at `http://localhost:3000`
 | `db` | `bun run db` | Run migrations + generate Prisma client |
 | `seed` | `bun run seed` | Seed default admin user |
 | `dev` | `bun run dev` | Start development server |
+
+---
+
+## Rate Limiting
+
+Rate limiting is applied globally in `routes/api.ts` using `express-rate-limit`.
+
+| Limiter | Routes | Window | Max Requests |
+|---|---|---|---|
+| General | All routes | 15 minutes | 100 requests |
+| Auth | `/register`, `/login` | 15 minutes | 10 requests |
+
+When the limit is exceeded the API responds with status `429`:
+
+```json
+{
+  "success": false,
+  "message": "Too many requests, please try again after 15 minutes"
+}
+```
+
+Response headers on every request include:
+```
+RateLimit-Limit: 100
+RateLimit-Remaining: 97
+RateLimit-Reset: <timestamp>
+```
+
+> Rate limit state is stored in memory. Restarting the server resets counts. For production, a Redis-backed store would be used instead.
 
 ---
 
@@ -188,7 +258,7 @@ All routes are prefixed with `/api/v1`.
 
 Authenticated routes require the header:
 ```
-Authorization: Bearer <token>
+Authorization: Bearer <your_jwt_token>
 ```
 
 ---
@@ -199,6 +269,7 @@ Authorization: Bearer <token>
 ```
 POST /api/v1/register
 ```
+
 Body:
 ```json
 {
@@ -207,7 +278,23 @@ Body:
   "password": "Password123"
 }
 ```
-Rules: name min 3 chars, valid email, password min 8 chars with at least one uppercase letter.
+
+Validation rules:
+- `name` — minimum 3 characters
+- `email` — valid email format
+- `password` — minimum 8 characters, at least one uppercase letter
+
+Response `201`:
+```json
+{
+  "success": true,
+  "message": "Account created successfully",
+  "data": {
+    "user": { "id": "...", "name": "Ahmad", "email": "...", "role": "VIEWER" },
+    "token": "eyJ..."
+  }
+}
+```
 
 ---
 
@@ -215,6 +302,7 @@ Rules: name min 3 chars, valid email, password min 8 chars with at least one upp
 ```
 POST /api/v1/login
 ```
+
 Body:
 ```json
 {
@@ -222,7 +310,20 @@ Body:
   "password": "Password123"
 }
 ```
-Returns a JWT token valid for 24 hours.
+
+Response `200`:
+```json
+{
+  "success": true,
+  "message": "Logged in successfully",
+  "data": {
+    "token": "eyJ...",
+    "user": { "id": "...", "name": "Ahmad", "email": "...", "role": "VIEWER" }
+  }
+}
+```
+
+Token is valid for 24 hours. After expiry the user must log in again.
 
 ---
 
@@ -242,25 +343,31 @@ GET /api/v1/users/:id
 ```
 PATCH /api/v1/users/:id/role
 ```
+
 Body:
 ```json
 {
   "role": "ANALYST"
 }
 ```
-Valid roles: `VIEWER`, `ANALYST`, `ADMIN`
+
+Valid values: `VIEWER`, `ANALYST`, `ADMIN`
 
 #### Update User Status
 ```
 PATCH /api/v1/users/:id/status
 ```
+
 Body:
 ```json
 {
   "status": "INACTIVE"
 }
 ```
-Valid statuses: `ACTIVE`, `INACTIVE`
+
+Valid values: `ACTIVE`, `INACTIVE`
+
+> Inactive users cannot log in. Their account is rejected at the login step before token issuance.
 
 ---
 
@@ -270,6 +377,7 @@ Valid statuses: `ACTIVE`, `INACTIVE`
 ```
 POST /api/v1/records
 ```
+
 Body:
 ```json
 {
@@ -281,60 +389,94 @@ Body:
   "currency": "INR"
 }
 ```
-- `type`: `INCOME` or `EXPENSE`
-- `date` and `description` are optional
-- `currency` defaults to `INR`
+
+- `type` — `INCOME` or `EXPENSE` (required)
+- `amount` — must be a positive number (required)
+- `category` — any string label (required)
+- `date` — ISO date string, defaults to current date if omitted
+- `description` — optional notes
+- `currency` — defaults to `INR`
+
+---
 
 #### Get All Records *(All roles)*
 ```
 GET /api/v1/records
 ```
+
 Query parameters (all optional):
 
-| Param | Type | Example |
-|---|---|---|
-| `type` | `INCOME` or `EXPENSE` | `?type=INCOME` |
-| `category` | string | `?category=Salary` |
-| `from` | date string | `?from=2025-01-01` |
-| `to` | date string | `?to=2025-01-31` |
-| `page` | number | `?page=1` |
-| `limit` | number | `?limit=10` |
+| Param | Type | Description | Example |
+|---|---|---|---|
+| `type` | string | Filter by type | `?type=INCOME` |
+| `category` | string | Filter by category | `?category=Salary` |
+| `from` | date | Records from this date | `?from=2025-01-01` |
+| `to` | date | Records up to this date | `?to=2025-01-31` |
+| `page` | number | Page number, default `1` | `?page=2` |
+| `limit` | number | Results per page, default `10` | `?limit=5` |
 
-> Admin sees all users' records. Analyst and Viewer see only their own.
+Response `200`:
+```json
+{
+  "success": true,
+  "page": 1,
+  "limit": 10,
+  "data": [...]
+}
+```
+
+> Admin sees all users' records. Analyst and Viewer see only their own records.
+
+---
 
 #### Get Record by ID *(All roles)*
 ```
 GET /api/v1/records/:id
 ```
-> Non-admin users cannot access records that belong to other users.
+
+> Non-admin users receive `403` if they attempt to access a record belonging to another user.
+
+---
 
 #### Update Record *(Admin, Analyst)*
 ```
 PATCH /api/v1/records/:id
 ```
-Body: any subset of record fields to update.
 
-> Analyst can only update their own records. Admin can update any.
+Body: any subset of record fields.
+
+```json
+{
+  "amount": 6000,
+  "description": "Updated salary"
+}
+```
+
+> Analyst can only update their own records. Admin can update any record.
+
+---
 
 #### Delete Record *(Admin only)*
 ```
 DELETE /api/v1/records/:id
 ```
-Performs a soft delete. The record remains in the database with `isDeleted: true` and will no longer appear in any listing or summary.
+
+Performs a **soft delete**. The record is marked `isDeleted: true` and will not appear in any listing, summary, or dashboard query. The data is preserved in the database for audit purposes.
 
 ---
 
 ### Dashboard *(All roles)*
 
-> All dashboard endpoints are role-aware. Admin sees platform-wide data. Analyst and Viewer see only their own data.
+All dashboard endpoints are role-aware. Admin sees platform-wide aggregated data. Analyst and Viewer see only their own data.
+
+---
 
 #### Summary
 ```
 GET /api/v1/dashboard/summary
 ```
-Returns total income, total expenses, and net balance.
 
-Example response:
+Response `200`:
 ```json
 {
   "success": true,
@@ -346,19 +488,36 @@ Example response:
 }
 ```
 
+---
+
 #### Category Breakdown
 ```
 GET /api/v1/dashboard/by-category
 ```
-Returns totals grouped by category and type.
+
+Returns totals grouped by category and type using Prisma `groupBy`.
+
+Response `200`:
+```json
+{
+  "success": true,
+  "data": [
+    { "category": "Salary", "type": "INCOME", "_sum": { "amount": 50000 } },
+    { "category": "Rent",   "type": "EXPENSE", "_sum": { "amount": 12000 } }
+  ]
+}
+```
+
+---
 
 #### Monthly Trends
 ```
 GET /api/v1/dashboard/trends
 ```
-Returns income and expense totals grouped by month (`YYYY-MM` format).
 
-Example response:
+Returns income and expense totals grouped by month in `YYYY-MM` format.
+
+Response `200`:
 ```json
 {
   "success": true,
@@ -369,58 +528,63 @@ Example response:
 }
 ```
 
+---
+
 #### Recent Transactions
 ```
 GET /api/v1/dashboard/recent?limit=5
 ```
-Returns the last N transactions ordered by date descending. Defaults to 5.
+
+Returns the last N transactions ordered by date descending. `limit` defaults to `5`.
+
+Response `200`:
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "...",
+      "amount": 5000,
+      "type": "INCOME",
+      "category": "Salary",
+      "date": "2025-01-15T00:00:00.000Z"
+    }
+  ]
+}
+```
 
 ---
 
 ## Data Models
 
 ### User
+
 | Field | Type | Notes |
 |---|---|---|
 | id | UUID | Auto-generated |
-| name | String | Min 3 chars |
+| name | String | Min 3 characters |
 | email | String | Unique |
-| password | String | Hashed with bcrypt |
-| role | Enum | `VIEWER`, `ANALYST`, `ADMIN` |
-| status | Enum | `ACTIVE`, `INACTIVE` |
-| createdAt | DateTime | Auto-set |
+| password | String | Hashed with bcrypt (salt rounds: 10) |
+| role | Enum | `VIEWER` (default), `ANALYST`, `ADMIN` |
+| status | Enum | `ACTIVE` (default), `INACTIVE` |
+| createdAt | DateTime | Auto-set on creation |
+| updatedAt | DateTime | Auto-updated on every change |
 
 ### Record
+
 | Field | Type | Notes |
 |---|---|---|
 | id | UUID | Auto-generated |
 | userId | UUID | Foreign key to User |
 | amount | Float | Must be positive |
-| type | Enum | `INCOME`, `EXPENSE` |
-| category | String | e.g. Salary, Rent |
-| date | DateTime | Defaults to now |
-| description | String? | Optional |
+| type | Enum | `INCOME` or `EXPENSE` |
+| category | String | e.g. Salary, Rent, Food |
+| date | DateTime | Defaults to current timestamp |
+| description | String? | Optional notes field |
 | currency | String | Defaults to `INR` |
-| isDeleted | Boolean | Soft delete flag |
-| createdAt | DateTime | Auto-set |
-
----
-
-## Assumptions and Design Decisions
-
-**First user is not auto-admin.** The system requires a seeder to create the first admin. This is intentional — auto-promoting the first registered user is a security risk in shared environments.
-
-**Soft delete only.** Records are never permanently deleted. The `isDeleted` flag preserves data integrity and audit history. Hard delete was intentionally excluded.
-
-**Role is baked into JWT.** When a user's role is changed in the database, they must log out and log in again to receive a new token reflecting the updated role. This is standard JWT behaviour.
-
-**Admin sees all records, others see their own.** This data isolation is enforced at the service layer, not just in middleware, so it applies consistently across all record and dashboard endpoints.
-
-**PATCH update does not re-validate body.** The update endpoint currently passes `req.body` directly to Prisma. This is a known simplification. A production system would apply a partial Zod schema for update validation.
-
-**No refresh tokens.** Tokens expire after 24 hours and the user must log in again. Refresh token rotation was excluded as out of scope for this assignment.
-
-**Currency stored per record.** Each record stores its own currency field (default `INR`). Dashboard aggregations do not perform currency conversion and assume all records share the same currency for meaningful totals.
+| isDeleted | Boolean | Soft delete flag, default `false` |
+| createdAt | DateTime | Auto-set on creation |
+| updatedAt | DateTime | Auto-updated on every change |
 
 ---
 
@@ -436,11 +600,34 @@ All error responses follow a consistent shape:
 }
 ```
 
-| Status | Meaning |
+| Status Code | Meaning |
 |---|---|
 | 400 | Validation failed or bad input |
-| 401 | Missing or invalid token |
-| 403 | Valid token but insufficient role |
+| 401 | Missing, invalid, or expired token |
+| 403 | Valid token but insufficient role or ownership |
 | 404 | Resource not found |
-| 409 | Conflict (e.g. email already registered) |
+| 409 | Conflict — e.g. email already registered |
+| 429 | Too many requests — rate limit exceeded |
 | 500 | Internal server error |
+
+---
+
+## Assumptions and Design Decisions
+
+**First user is not auto-admin.** The system requires a seeder script to create the first admin. Auto-promoting the first registered user was intentionally avoided — it is a security risk in shared or cloud environments where the first request could come from anyone.
+
+**Soft delete only.** Records are never permanently deleted. The `isDeleted` flag preserves data integrity and provides an implicit audit trail. Hard delete was intentionally excluded from the system entirely.
+
+**Role is baked into JWT.** When a user's role is changed in the database, they must log out and log in again to receive a new token reflecting the updated role. This is standard and expected JWT behaviour — the token is self-contained and does not query the database on every request.
+
+**Admin sees all records, others see only their own.** This data isolation is enforced at the service layer inside each database query, not only at the middleware level. This ensures the constraint is consistently applied across all record and dashboard endpoints regardless of how they are reached.
+
+**PATCH update does not re-validate body with Zod.** The update endpoint passes `req.body` directly to Prisma. This is a known and intentional simplification. A production system would apply a partial Zod schema to prevent invalid field injection.
+
+**No refresh tokens.** Tokens expire after 24 hours and the user must log in again. Refresh token rotation was excluded as out of scope for this assignment.
+
+**Currency is stored per record with no conversion.** Each record stores its own currency field defaulting to `INR`. Dashboard aggregations sum amounts directly without conversion. Totals are only meaningful when all records share the same currency — a known and documented simplification.
+
+**Rate limiting uses in-memory store.** The `express-rate-limit` package defaults to in-memory state. Rate limit counters reset on server restart and are not shared across multiple instances. A Redis-backed store would be required for a production multi-instance deployment.
+
+**Docker Compose runs migrations and seeding on every startup.** `prisma migrate deploy` is idempotent — it only applies migrations that have not yet run. The seed script uses `upsert` so it is also safe to run multiple times without creating duplicate data. This makes the compose startup reliably repeatable.
