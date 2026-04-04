@@ -4,7 +4,8 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "seed":"bun run ./src/config/seed.ts",
+    "db": "cd src/config && bunx prisma migrate deploy && bunx prisma generate",
+    "seed": "bun run ./src/config/seed.ts",
     "dev": "bun run ./src/server.ts"
   },
   "devDependencies": {
@@ -20,11 +21,13 @@
     "@types/cors": "^2.8.19",
     "@types/dotenv": "^8.2.3",
     "@types/express": "^5.0.6",
+    "@types/express-rate-limit": "^6.0.2",
     "@types/jsonwebtoken": "^9.0.10",
     "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.0",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.3.2",
     "jsonwebtoken": "^9.0.3",
     "prisma": "^7.6.0",
     "zod": "^4.3.6"
