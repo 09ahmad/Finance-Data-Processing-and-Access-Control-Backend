@@ -7,10 +7,11 @@ import { recordRouter } from "./record.routes";
 import { dashboardRouter } from "./dashboard.routes";
 
 export const apiRouter = express.Router();
+const isTest = process.env.NODE_ENV === "test";
 
 const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 100,             
+  limit: isTest ? 10000 : 100,             
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: {
@@ -21,7 +22,7 @@ const generalLimiter = rateLimit({
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 10,              
+  limit: isTest ? 10000 : 10,              
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: {

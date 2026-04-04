@@ -17,44 +17,59 @@ A role-based financial records management API built for the Zorvyn backend engin
 | Password Hashing | bcrypt |
 | Rate Limiting | express-rate-limit |
 | Containerization | Docker + Docker Compose |
+| Testing | Vitest + Supertest |
+| API Docs | Swagger UI (swagger-ui-express) |
 
 ---
 
 ## Project Structure
 
 ```
-src/
-├── config/
-│   ├── prisma/
-│   │   └── schema.prisma         # Database schema
-│   ├── generated/prisma/         # Prisma generated client (auto-generated)
-│   └── seed.ts                   # Admin seeder script
-├── middleware/
-│   ├── auth.middleware.ts         # JWT verification
-│   └── role.middleware.ts         # Role-based access control
-├── routes/
-│   ├── auth.routes.ts             # Register, Login
-│   ├── user.routes.ts             # User management (Admin only)
-│   ├── record.routes.ts           # Financial records CRUD
-│   ├── dashboard.routes.ts        # Analytics & summaries
-│   └── api.ts                     # Route aggregator + rate limiting
-├── services/
-│   ├── auth.service.ts            # Auth business logic
-│   ├── user.service.ts            # User business logic
-│   ├── record.service.ts          # Record business logic
-│   └── dashboard.service.ts       # Dashboard business logic
-├── validators/
-│   ├── user.schema.ts             # Register/Login Zod schemas
-│   └── record.schema.ts           # Record Zod schemas
-├── types/
-│   └── auth.types.ts              # Express Request type extensions
-├── utils/
-│   └── generatedClient.ts         # Prisma client singleton
-└── server.ts                      # App entry point
-Dockerfile                         # Docker image definition
-docker-compose.yml                 # Full stack compose (app + postgres)
-.dockerignore                      # Docker build exclusions
-.env.example                       # Environment variable template
+root/
+├── Dockerfile
+├── docker-compose.yml
+├── .dockerignore
+├── .env.example
+├── vitest.config.ts
+├── package.json
+├── tests/
+│   ├── setup.ts              # Global test setup and teardown
+│   ├── helpers.ts            # Shared supertest instance and token helpers
+│   ├── auth.test.ts          # Auth endpoint integration tests
+│   ├── user.test.ts          # User management integration tests
+│   ├── record.test.ts        # Record CRUD integration tests
+│   └── dashboard.test.ts     # Dashboard integration tests
+└── src/
+    ├── config/
+    │   ├── prisma/
+    │   │   └── schema.prisma         # Database schema
+    │   ├── generated/prisma/         # Prisma generated client (auto-generated)
+    │   └── seed.ts                   # Admin seeder script
+    ├── docs/
+    │   └── swagger.ts                # Full OpenAPI 3.0 specification
+    ├── middleware/
+    │   ├── auth.middleware.ts         # JWT verification
+    │   └── role.middleware.ts         # Role-based access control
+    ├── routes/
+    │   ├── auth.routes.ts             # Register, Login
+    │   ├── user.routes.ts             # User management (Admin only)
+    │   ├── record.routes.ts           # Financial records CRUD
+    │   ├── dashboard.routes.ts        # Analytics & summaries
+    │   └── api.ts                     # Route aggregator + rate limiting
+    ├── services/
+    │   ├── auth.service.ts            # Auth business logic
+    │   ├── user.service.ts            # User business logic
+    │   ├── record.service.ts          # Record business logic
+    │   └── dashboard.service.ts       # Dashboard business logic
+    ├── validators/
+    │   ├── user.schema.ts             # Register/Login Zod schemas
+    │   └── record.schema.ts           # Record Zod schemas
+    ├── types/
+    │   └── auth.types.ts              # Express Request type extensions
+    ├── utils/
+    │   └── generatedClient.ts         # Prisma client singleton
+    ├── app.ts                         # Express app setup
+    └── server.ts                      # App entry point
 ```
 
 ---
@@ -96,7 +111,7 @@ docker compose down
 docker compose down -v
 ```
 
-> The `-v` flag removes the postgres volume. Use this if you want a completely clean slate.
+> The `-v` flag removes the postgres volume. Use this for a completely clean slate.
 
 ---
 
@@ -204,6 +219,48 @@ Server starts at `http://localhost:3000`
 | `db` | `bun run db` | Run migrations + generate Prisma client |
 | `seed` | `bun run seed` | Seed default admin user |
 | `dev` | `bun run dev` | Start development server |
+| `test` | `bun run test` | Run integration test suite once |
+| `test:watch` | `bun run test:watch` | Run tests in watch mode |
+
+---
+
+## API Documentation
+
+Interactive Swagger UI is available at:
+
+```
+http://localhost:3000/api/v1/docs
+```
+
+Click the **Authorize** button at the top right of the Swagger UI, paste your JWT token obtained from `/login`, and all authenticated endpoints become testable directly from the browser without Postman.
+
+---
+
+## Testing
+
+Integration tests run against the same PostgreSQL database using an isolated data strategy. All test data is prefixed with `TEST__` and is created before the suite runs and fully cleaned up after — leaving real data completely untouched.
+
+This avoids the operational complexity of a second database while keeping tests deterministic and safe to run in any environment.
+
+### Run tests
+
+```bash
+bun run test
+```
+
+### Test coverage
+
+| File | Tests | What is covered |
+|---|---|---|
+| `auth.test.ts` | 10 | Register validation, login, inactive account, wrong credentials |
+| `user.test.ts` | 11 | List users, get by ID, role update, status update, access control |
+| `record.test.ts` | 21 | Full CRUD, filters, search, pagination, ownership enforcement |
+| `dashboard.test.ts` | 11 | Summary, category breakdown, trends, recent, role-scoped data |
+| **Total** | **53** | |
+
+### Test environment note
+
+Tests use `NODE_ENV=test` which increases rate limit thresholds to avoid false 429 failures during test runs. Tests never interfere with your development data.
 
 ---
 
@@ -409,7 +466,8 @@ Query parameters (all optional):
 | Param | Type | Description | Example |
 |---|---|---|---|
 | `type` | string | Filter by type | `?type=INCOME` |
-| `category` | string | Filter by category | `?category=Salary` |
+| `category` | string | Filter by exact category | `?category=Salary` |
+| `search` | string | Search in category and description | `?search=salary` |
 | `from` | date | Records from this date | `?from=2025-01-01` |
 | `to` | date | Records up to this date | `?to=2025-01-31` |
 | `page` | number | Page number, default `1` | `?page=2` |
@@ -631,3 +689,7 @@ All error responses follow a consistent shape:
 **Rate limiting uses in-memory store.** The `express-rate-limit` package defaults to in-memory state. Rate limit counters reset on server restart and are not shared across multiple instances. A Redis-backed store would be required for a production multi-instance deployment.
 
 **Docker Compose runs migrations and seeding on every startup.** `prisma migrate deploy` is idempotent — it only applies migrations that have not yet run. The seed script uses `upsert` so it is also safe to run multiple times without creating duplicate data. This makes the compose startup reliably repeatable.
+
+**Tests run against the same database using prefixed isolation.** All test data uses a `TEST__` prefix and is fully cleaned up after each test suite. This avoids the operational overhead of a separate test database while keeping tests deterministic. In a production CI environment, a dedicated test database would be provisioned per pipeline run.
+
+**Swagger specification is defined in a single dedicated file.** The OpenAPI spec lives in `src/docs/swagger.ts` rather than inline JSDoc comments in route files. This keeps route files clean and readable, consistent with the overall separation of concerns in the codebase.

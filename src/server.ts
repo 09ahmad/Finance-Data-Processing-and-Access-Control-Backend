@@ -1,16 +1,4 @@
-import express from "express";
-import { apiRouter } from "./routes/api";
-
-
-const app = express();
-
-app.use(express.json());
-
-app.use("/api/v1", apiRouter);
-
-app.get("/", (req, res) => {
-  res.send("Server is running ");
-});
+import { app } from "./app";
 
 const PORT = process.env.PORT || 3000;
 

@@ -1,5 +1,8 @@
 import { prismaClient } from "../utils/generatedClient";
-import type { CreateRecordType, RecordFilterType } from "../validators/record.schema";
+import type {
+  CreateRecordType,
+  RecordFilterType,
+} from "../validators/record.schema";
 
 export const recordService = {
   async createRecord(userId: string, input: CreateRecordType) {
@@ -12,7 +15,7 @@ export const recordService = {
   },
 
   async getRecords(role: string, userId: string, filters: RecordFilterType) {
-    const { type, category, from, to, page, limit } = filters;
+    const { type, category, from, to, page, limit, search } = filters;
 
     const where: any = { isDeleted: false };
 
@@ -21,12 +24,19 @@ export const recordService = {
     }
 
     if (type) where.type = type;
-    if (category) where.category = category;
+    if (category && !search) where.category = category;
 
     if (from || to) {
       where.date = {};
       if (from) where.date.gte = from;
       if (to) where.date.lte = to;
+    }
+
+    if (search) {
+      where.OR = [
+        { description: { contains: search, mode: "insensitive" } },
+        { category: { contains: search, mode: "insensitive" } },
+      ];
     }
 
     return prismaClient.record.findMany({
@@ -46,7 +56,6 @@ export const recordService = {
       throw { status: 404, message: "Record not found" };
     }
 
-    // Non-admin can only view their own record
     if (role !== "ADMIN" && record.userId !== userId) {
       throw { status: 403, message: "Access denied" };
     }
