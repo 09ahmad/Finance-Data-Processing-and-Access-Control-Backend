@@ -2,9 +2,7 @@ import type { Request, Response } from "express";
 import { Router } from "express";
 import { authMiddleware } from "../middleware/auth.middleware";
 import { dashboardService } from "../services/dashboard.service";
-
 export const dashboardRouter = Router();
-
 // GET /dashboard/summary     → total income, expenses, net balance
 dashboardRouter.get(
   "/dashboard/summary",
@@ -22,7 +20,6 @@ dashboardRouter.get(
     }
   }
 );
-
 // GET /dashboard/by-category → grouped totals per category
 dashboardRouter.get(
   "/dashboard/by-category",
@@ -40,7 +37,6 @@ dashboardRouter.get(
     }
   }
 );
-
 // GET /dashboard/trends      → monthly/weekly breakdown
 dashboardRouter.get(
   "/dashboard/trends",
@@ -48,7 +44,8 @@ dashboardRouter.get(
   async (req: Request, res: Response) => {
     try {
       const { role, userId } = req.user!;
-      const data = await dashboardService.getTrends(role, userId);
+      const period = req.query.period === "weekly" ? "weekly" : "monthly";
+      const data = await dashboardService.getTrends(role, userId, period);
       res.status(200).json({ success: true, data });
     } catch (err: any) {
       res.status(err.status || 500).json({
@@ -58,7 +55,6 @@ dashboardRouter.get(
     }
   }
 );
-
 // GET /dashboard/recent      → last N transactions
 dashboardRouter.get(
   "/dashboard/recent",

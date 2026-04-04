@@ -138,6 +138,55 @@ describe("Dashboard — GET /api/v1/dashboard/trends", () => {
     expect(res.body.data["2025-01"].income).toBe(8000);
     expect(res.body.data["2025-01"].expense).toBe(0);
   });
+
+  // NEW
+  it("should return weekly trends when period=weekly is passed", async () => { // NEW
+    const token = await getToken("ADMIN"); 
+    const res = await api 
+      .get("/api/v1/dashboard/trends?period=weekly")
+      .set(authHeader(token));
+
+    expect(res.status).toBe(200); 
+    expect(typeof res.body.data).toBe("object"); 
+
+    // Keys should follow YYYY-Www format e.g. "2025-W03"
+    const keys = Object.keys(res.body.data); 
+    expect(keys.length).toBeGreaterThan(0); 
+    keys.forEach((key) => { 
+      expect(key).toMatch(/^\d{4}-W\d{2}$/);
+    }); 
+  }); 
+
+
+  it("should default to monthly when period param is absent", async () => { 
+    const token = await getToken("ADMIN"); 
+    const res = await api 
+      .get("/api/v1/dashboard/trends") 
+      .set(authHeader(token)); 
+
+    expect(res.status).toBe(200);
+    const keys = Object.keys(res.body.data);
+    expect(keys.length).toBeGreaterThan(0);
+    // Monthly keys follow YYYY-MM format 
+    keys.forEach((key) => {
+      expect(key).toMatch(/^\d{4}-\d{2}$/);
+    }); 
+  }); 
+
+
+  it("should return weekly trends scoped to own data for ANALYST", async () => { 
+    const token = await getToken("ANALYST"); 
+    const res = await api 
+      .get("/api/v1/dashboard/trends?period=weekly")
+      .set(authHeader(token)); 
+
+    expect(res.status).toBe(200);
+    const keys = Object.keys(res.body.data); 
+    // 2025-01-15 falls in W03 
+    expect(keys).toContain("2025-W03"); 
+    expect(res.body.data["2025-W03"].income).toBe(8000); 
+    expect(res.body.data["2025-W03"].expense).toBe(0); 
+  });
 });
 
 describe("Dashboard — GET /api/v1/dashboard/recent", () => {
