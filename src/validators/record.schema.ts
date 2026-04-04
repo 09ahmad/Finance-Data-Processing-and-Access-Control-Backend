@@ -20,3 +20,4 @@ export const recordFilterSchema = z.object({
 });
 
 export type CreateRecordType = z.infer<typeof createRecordSchema>;
+export type RecordFilterType = z.infer<typeof recordFilterSchema> ;

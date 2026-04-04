@@ -2,220 +2,125 @@ import type { Request, Response } from "express";
 import { Router } from "express";
 import { authMiddleware } from "../middleware/auth.middleware";
 import { authorizationMiddleware } from "../middleware/role.middleware";
-import { prismaClient } from "../utils/generatedClient";
-import {
-  createRecordSchema,
-  recordFilterSchema,
-} from "../validators/record.schema";
+import { createRecordSchema, recordFilterSchema } from "../validators/record.schema";
+import { recordService } from "../services/record.service";
 
 export const recordRouter = Router();
 
+// POST   /records        → create (ADMIN, ANALYST)
 recordRouter.post(
   "/records",
   authMiddleware,
   authorizationMiddleware("ADMIN", "ANALYST"),
   async (req: Request, res: Response) => {
-    try {
-      const parsed = createRecordSchema.safeParse(req.body);
-
-      if (!parsed.success) {
-        return res.status(400).json({
-          success: false,
-          message: "Validation failed",
-          errors: parsed.error.flatten().fieldErrors,
-        });
-      }
-
-      const user = req.user!;
-      const data = parsed.data;
-
-      const record = await prismaClient.record.create({
-        data: {
-          ...data,
-          userId: user.userId,
-        },
-      });
-
-      res.status(201).json({
-        success: true,
-        data: record,
-      });
-    } catch (err) {
-      res.status(500).json({
+    const parsed = createRecordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
         success: false,
-        message: "Failed to create record",
+        message: "Validation failed",
+        errors: parsed.error.flatten().fieldErrors,
+      });
+    }
+
+    try {
+      const { userId } = req.user!;
+      const record = await recordService.createRecord(userId, parsed.data);
+      res.status(201).json({ success: true, data: record });
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        success: false,
+        message: err.message || "Failed to create record",
       });
     }
   }
 );
 
-
-// ✅ GET RECORDS (FILTER + PAGINATION)
+// GET    /records        → list with filters + pagination (ALL)
 recordRouter.get(
   "/records",
   authMiddleware,
   async (req: Request, res: Response) => {
-    try {
-      const parsed = recordFilterSchema.safeParse(req.query);
-
-      if (!parsed.success) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid filters",
-          errors: parsed.error.flatten().fieldErrors,
-        });
-      }
-
-      const user = req.user!;
-      const { type, category, from, to, page, limit } = parsed.data;
-
-      const where: any = { isDeleted: false };
-
-      if (user.role !== "ADMIN") {
-        where.userId = user.userId;
-      }
-
-      if (type) where.type = type;
-      if (category) where.category = category;
-
-      if (from || to) {
-        where.date = {};
-        if (from) where.date.gte = from;
-        if (to) where.date.lte = to;
-      }
-
-      const records = await prismaClient.record.findMany({
-        where,
-        orderBy: { date: "desc" },
-        skip: (page - 1) * limit,
-        take: limit,
+    const parsed = recordFilterSchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid filters",
+        errors: parsed.error.flatten().fieldErrors,
       });
+    }
 
+    try {
+      const { role, userId } = req.user!;
+      const records = await recordService.getRecords(role, userId, parsed.data);
       res.status(200).json({
         success: true,
-        page,
-        limit,
+        page: parsed.data.page,
+        limit: parsed.data.limit,
         data: records,
       });
-    } catch (err) {
-      res.status(500).json({
+    } catch (err: any) {
+      res.status(err.status || 500).json({
         success: false,
-        message: "Failed to fetch records",
+        message: err.message || "Failed to fetch records",
       });
     }
   }
 );
 
-
+// GET    /records/:id    → single record (ALL)
 recordRouter.get(
   "/records/:id",
   authMiddleware,
   async (req: Request, res: Response) => {
     try {
-      const user = req.user!;
-      const { id } = req.params;
-
-      const record = await prismaClient.record.findUnique({
-        where: { id: id as string },
-      });
-
-      if (!record || record.isDeleted) {
-        return res.status(404).json({
-          success: false,
-          message: "Record not found",
-        });
-      }
-
-      // 🔥 OWNERSHIP CHECK
-      if (user.role !== "ADMIN" && record.userId !== user.userId) {
-        return res.status(403).json({
-          success: false,
-          message: "Access denied",
-        });
-      }
-
-      res.status(200).json({
-        success: true,
-        data: record,
-      });
-    } catch (err) {
-      res.status(500).json({
+      const { role, userId } = req.user!;
+      const record = await recordService.getRecordById(req.params.id as string, role, userId);
+      res.status(200).json({ success: true, data: record });
+    } catch (err: any) {
+      res.status(err.status || 500).json({
         success: false,
-        message: "Failed to fetch record",
+        message: err.message || "Failed to fetch record",
       });
     }
   }
 );
 
-
+// PATCH  /records/:id    → update (ADMIN, ANALYST)
 recordRouter.patch(
   "/records/:id",
   authMiddleware,
   authorizationMiddleware("ADMIN", "ANALYST"),
   async (req: Request, res: Response) => {
     try {
-      const user = req.user!;
-      const { id } = req.params;
-
-      const existing = await prismaClient.record.findUnique({
-        where: { id: id as string },
-      });
-
-      if (!existing || existing.isDeleted) {
-        return res.status(404).json({
-          success: false,
-          message: "Record not found",
-        });
-      }
-
-      if (user.role !== "ADMIN" && existing.userId !== user.userId) {
-        return res.status(403).json({
-          success: false,
-          message: "Access denied",
-        });
-      }
-
-      const updated = await prismaClient.record.update({
-        where: { id: id as string},
-        data: req.body,
-      });
-
-      res.status(200).json({
-        success: true,
-        data: updated,
-      });
-    } catch (err) {
-      res.status(500).json({
+      const { role, userId } = req.user!;
+      const updated = await recordService.updateRecord(req.params.id as string, role, userId, req.body);
+      res.status(200).json({ success: true, data: updated });
+    } catch (err: any) {
+      res.status(err.status || 500).json({
         success: false,
-        message: "Failed to update record",
+        message: err.message || "Failed to update record",
       });
     }
   }
 );
 
-
+// DELETE /records/:id    → soft delete (ADMIN only)
 recordRouter.delete(
   "/records/:id",
   authMiddleware,
   authorizationMiddleware("ADMIN"),
   async (req: Request, res: Response) => {
     try {
-      const { id } = req.params;
-
-      const deleted = await prismaClient.record.update({
-        where: { id: id as string},
-        data: { isDeleted: true },
-      });
-
+      const deleted = await recordService.softDeleteRecord(req.params.id as string);
       res.status(200).json({
         success: true,
         message: "Record deleted",
         data: deleted,
       });
-    } catch (err) {
-      res.status(500).json({
+    } catch (err: any) {
+      res.status(err.status || 500).json({
         success: false,
-        message: "Failed to delete record",
+        message: err.message || "Failed to delete record",
       });
     }
   }

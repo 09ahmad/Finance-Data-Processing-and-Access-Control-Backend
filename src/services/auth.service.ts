@@ -1,28 +1,35 @@
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { prismaClient } from "../utils/generatedClient";
+import type { RegisterInput, LoginInput } from "../validators/user.schema";
 
 export const authService = {
-  async register(name: string, email: string, password: string) {
-    // check existing user
-    const existingUser = await prismaClient.user.findUnique({
-      where: { email },
+  async register(input: RegisterInput) {
+    const existing = await prismaClient.user.findUnique({
+      where: { email: input.email },
     });
 
-    if (existingUser) {
-      throw new Error("Email is already registered");
+    if (existing) {
+      throw { status: 409, message: "Email is already registered" };
     }
 
-    // hash password
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const hashedPassword = await bcrypt.hash(input.password, 10);
 
-    // create user
     const user = await prismaClient.user.create({
-      data: { name, email, password: hashedPassword },
-      select: { id: true, name: true, email: true, role: true, createdAt: true },
+      data: {
+        name: input.name,
+        email: input.email,
+        password: hashedPassword,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        createdAt: true,
+      },
     });
 
-    // generate token
     const token = jwt.sign(
       { userId: user.id, role: user.role },
       process.env.JWT_SECRET!,
@@ -32,22 +39,22 @@ export const authService = {
     return { user, token };
   },
 
-  async login(email: string, password: string) {
+  async login(input: LoginInput) {
     const user = await prismaClient.user.findUnique({
-      where: { email },
+      where: { email: input.email },
     });
 
     if (!user) {
-      throw new Error("Invalid email or password");
+      throw { status: 401, message: "Invalid email or password" };
     }
 
     if (user.status === "INACTIVE") {
-      throw new Error("Account is inactive");
+      throw { status: 403, message: "Account is inactive" };
     }
 
-    const passwordMatch = await bcrypt.compare(password, user.password);
+    const passwordMatch = await bcrypt.compare(input.password, user.password);
     if (!passwordMatch) {
-      throw new Error("Invalid email or password");
+      throw { status: 401, message: "Invalid email or password" };
     }
 
     const token = jwt.sign(
